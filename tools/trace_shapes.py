@@ -7,12 +7,13 @@ ffmpeg 로 작게 줄이고 알파를 흐리게(수염·얇은 선 제거) → �
 import json, math, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHAR_DIR = os.path.join(ROOT, 'assets', 'characters')
-OUT = os.path.join(ROOT, 'src', 'shapes-data.js')
+CHAR_DIR = os.path.join(ROOT, 'app', 'assets', 'characters')
+OUT = os.path.join(ROOT, 'app', 'src', 'shapes-data.js')
 N = 220            # 작업 해상도
-SIGMA = {'kitty': 4.5, 'kuromi': 3.2, 'default': 3.6}   # 흐림 정도(클수록 단순한 윤곽)
+OPEN = {'kitty': 9, 'pochacco': 7}   # 이 반지름보다 얇은 부분(수염·머리털)을 깎아 낸다
+SIGMA = {'kitty': 3.0, 'kuromi': 3.0, 'badtz_maru': 2.6, 'default': 3.4}   # 흐림 정도(클수록 단순한 윤곽)
 FFMPEG = '/opt/homebrew/bin/ffmpeg'
-IDS = ['kitty', 'my_melody', 'kuromi', 'cinnamoroll', 'pompompurin', 'pochacco', 'hangyodon']
+IDS = ['kitty', 'my_melody', 'kuromi', 'cinnamoroll', 'pompompurin', 'pochacco', 'keroppi', 'badtz_maru', 'hangyodon']
 
 
 def alpha_grid(path, sigma):
@@ -21,6 +22,18 @@ def alpha_grid(path, sigma):
                           '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], capture_output=True, check=True).stdout
     M = N + 20
     return [[raw[y * M + x] >= 110 for x in range(M)] for y in range(M)], M
+
+
+def morph(g, M, r, grow):
+    offs = [(dx, dy) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dx * dx + dy * dy <= r * r]
+    out = [[False] * M for _ in range(M)]
+    for y in range(M):
+        for x in range(M):
+            if grow:
+                out[y][x] = any(0 <= y + dy < M and 0 <= x + dx < M and g[y + dy][x + dx] for dx, dy in offs)
+            else:
+                out[y][x] = all(0 <= y + dy < M and 0 <= x + dx < M and g[y + dy][x + dx] for dx, dy in offs)
+    return out
 
 
 def largest_component(g, M):
@@ -88,8 +101,9 @@ def main():
     for cid in IDS:
         path = os.path.join(CHAR_DIR, cid + '.png')
         g, M = alpha_grid(path, SIGMA.get(cid, SIGMA['default']))
+        if cid in OPEN: g = morph(morph(g, M, OPEN[cid], False), M, OPEN[cid], True)
         g = largest_component(g, M)
-        p = smooth(trace(g, M), 4)
+        p = smooth(trace(g, M), {'kitty': 30, 'pochacco': 10}.get(cid, 4))   # 수염·머리털 자국을 더 부드럽게
         half = len(p) // 2
         q = rdp(p[:half + 1], 0.45)[:-1] + rdp(p[half:] + [p[0]], 0.45)[:-1]
         out[cid] = [[round(x, 1), round(y, 1)] for x, y in q]

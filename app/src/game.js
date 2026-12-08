@@ -29,6 +29,8 @@
     { id: 'cinnamoroll', name: '시나모롤',   color: '#62b9ec' },
     { id: 'pompompurin', name: '폼폼푸린',   color: '#e9b23c' },
     { id: 'pochacco',    name: '포차코',     color: '#4a4a4a' },
+    { id: 'keroppi',     name: '케로피',     color: '#8cc63f' },
+    { id: 'badtz_maru',  name: '배드바츠마루', color: '#f2c230' },
     { id: 'hangyodon',   name: '한교동',     color: '#3fb8b0' }
   ];
   var LINES = {
@@ -384,7 +386,7 @@
     if (name !== 'play') scratchSound(0);
     if (name === 'select') requestAnimationFrame(drawSelect);
   }
-  function howText() { return app.isTouch ? '손가락을 대고 끌면 바늘이 손끝 위에서 따라와요' : '마우스를 누른 채 움직이면 바늘이 선을 긁어요'; }
+  function howText() { return '마우스를 누른 채 움직이면 바늘이 선을 긁어요'; }   // 모바일(터치)은 보류 — 입력 코드는 남겨 둠
 
   function buildSelect() {
     var grid = $('char-grid'); grid.innerHTML = '';

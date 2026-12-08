@@ -1,3 +1,4 @@
+@font-face { font-family: "Pretendard Variable"; src: url(../fonts/PretendardVariable.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   --bg: #ffe6ee;
   --bg2: #fff5f8;
@@ -48,8 +49,8 @@ h1 { margin: 2px 0 0; font-size: clamp(30px, 8vw, 42px); font-weight: 900; lette
 .stars { color: var(--pink); letter-spacing: 1px; font-size: 15px; }
 .best { color: var(--sub); font-size: 13px; }
 .char-grid {
-  display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px;
-  width: min(100%, 560px);
+  display: grid; grid-template-columns: repeat(9, 1fr); gap: 8px;
+  width: min(100%, 760px);
 }
 .char-btn {
   border: 2px solid transparent; background: var(--card); border-radius: 18px;
