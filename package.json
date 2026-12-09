@@ -1,6 +1,6 @@
 {
   "name": "pickus-sanrio-dalgona",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "산리오 달고나 — 캐릭터 얼굴 달고나 뽑기 게임",
   "main": "main.js",
   "scripts": {

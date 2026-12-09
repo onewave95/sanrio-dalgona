@@ -95,12 +95,28 @@ h1 { margin: 2px 0 0; font-size: clamp(30px, 8vw, 42px); font-weight: 900; lette
   touch-action: none;
 }
 .stage canvas { cursor: none; touch-action: none; }
-.buddy {
-  position: absolute; right: -2%; bottom: -2%; width: 24%; pointer-events: none;
-  transform-origin: 50% 100%;
+.buddy-wrap { position: absolute; right: -2%; bottom: -2%; width: 24%; pointer-events: none; }
+.buddy { display: block; width: 100%; transform-origin: 50% 100%; }
+/* 시간에 쫓길 때 흐르는 땀방울 */
+.drop {
+  position: absolute; width: 17%; aspect-ratio: 1; opacity: 0;
+  background: linear-gradient(135deg, #ffffff 10%, #8fd3ff 45%, #3c9ee6);
+  border: 2px solid #2b7fc4; border-radius: 0 50% 50% 50%; transform: rotate(45deg);
 }
-.buddy.wobble { animation: wobble .35s ease-in-out; }
-.buddy.cheer { animation: cheer .6s ease-in-out infinite; }
+.d1 { left: -8%; top: 16%; } .d2 { right: -6%; top: 6%; width: 14%; } .d3 { left: 6%; top: -8%; width: 12%; }
+.buddy-wrap.sweat .drop { animation: drip 1.3s ease-in infinite; }
+.buddy-wrap.sweat .d2 { animation-delay: .45s; } .buddy-wrap.sweat .d3 { animation-delay: .9s; }
+.buddy-wrap.panic .drop { animation-duration: .7s; }
+.buddy-wrap.panic .buddy { animation: shake .18s linear infinite; }
+@keyframes drip {
+  0% { opacity: 0; translate: 0 0; }
+  15% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; translate: 0 42px; }
+}
+@keyframes shake { 25% { transform: translateX(-3px) rotate(-3deg); } 75% { transform: translateX(3px) rotate(3deg); } }
+.buddy-wrap:not(.panic) .buddy.wobble { animation: wobble .35s ease-in-out; }
+.buddy-wrap .buddy.cheer { animation: cheer .6s ease-in-out infinite; }
 @keyframes wobble { 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
 @keyframes cheer { 50% { transform: translateY(-10px) scale(1.04); } }
 .bubble {
@@ -145,3 +161,33 @@ h1 { margin: 2px 0 0; font-size: clamp(30px, 8vw, 42px); font-weight: 900; lette
   .screen { gap: 8px; }
   .how { display: none; }
 }
+
+/* ---------- 연습 / 배틀 ---------- */
+.mode-row { display: flex; gap: 10px; align-items: center; }
+.seg { display: flex; background: #fff; border-radius: 999px; padding: 4px; box-shadow: 0 3px 0 var(--line); }
+.seg button {
+  font: inherit; font-weight: 800; font-size: 15px; border: 0; background: transparent; color: var(--sub);
+  padding: 8px 16px; border-radius: 999px; cursor: pointer;
+}
+.seg button.on { background: var(--ink); color: #fff; }
+.seg.level button.on { background: var(--pink); }
+.seg.level button[data-level="hard"].on { background: #e0453f; }
+.seg.level.off { opacity: .35; pointer-events: none; }
+.limit-info { margin: 0; min-height: 20px; font-size: 14px; font-weight: 700; color: var(--sub); }
+.limit-info b { color: var(--pink); }
+
+.timer { width: min(100%, 560px); display: flex; align-items: center; gap: 10px; margin: -6px 0 -4px; }
+.timer[hidden] { display: none; }
+.timer-bar { flex: 1; height: 14px; background: #fff; border-radius: 99px; overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.08); }
+.timer-bar i { display: block; height: 100%; width: 100%; background: #46c38a; border-radius: 99px; }
+.timer b { min-width: 64px; text-align: right; font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.timer.warn .timer-bar i { background: #f2a33a; } .timer.warn b { color: #e58a14; }
+.timer.danger .timer-bar i { background: #e0453f; } .timer.danger b { color: #e0453f; animation: pulse .5s ease-in-out infinite; }
+
+.count {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+  font-size: clamp(70px, 18vw, 150px); font-weight: 900; color: #fff;
+  text-shadow: 0 6px 0 var(--pink-dark), 0 10px 24px rgba(120,40,60,.35);
+}
+.count.pop { animation: pop .8s ease-out both; }
+@keyframes pop { 0% { transform: scale(1.8); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.85); opacity: 0; } }

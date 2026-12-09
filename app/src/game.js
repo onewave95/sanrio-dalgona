@@ -33,12 +33,21 @@
     { id: 'badtz_maru',  name: '배드바츠마루', color: '#f2c230' },
     { id: 'hangyodon',   name: '한교동',     color: '#3fb8b0' }
   ];
+  // 배틀 난이도: 제한 시간 = 도안 길이 ÷ k (초), dmg = 선 밖으로 나갔을 때 금 가는 속도 배율
+  var LEVELS = {
+    easy:   { name: '하', k: 40, dmg: 1.0 },
+    normal: { name: '중', k: 58, dmg: 1.15 },
+    hard:   { name: '상', k: 82, dmg: 1.35 }
+  };
+  function limitFor(id, level) { return Math.max(8, Math.round(SHAPES[id].length / LEVELS[level].k)); }
   var LINES = {
     start: ['천천히~ 선만 따라가!', '숨 참고… 살살!', '할 수 있어!'],
     crack: ['앗, 금 가고 있어!', '조심조심!!', '선 밖이야, 선 밖!'],
     ready: ['이제 뽑아도 돼!', '거의 다 왔어!'],
     won: ['뽑았다! 최고야!', '역시 너밖에 없어!'],
-    lost: ['으앙… 깨졌어', '다음엔 꼭 뽑자!']
+    lost: ['으앙… 깨졌어', '다음엔 꼭 뽑자!'],
+    hurry: ['빨리빨리!', '시간이 없어!!', '땀 나… 서둘러!'],
+    timeout: ['으아 시간 끝!', '아깝다… 조금만 더!']
   };
   var GRADES = [
     { min: 90, title: '달고나 장인', sub: '산리오 친구들이 모두 박수쳐요' },
@@ -106,7 +115,7 @@
       tip: { x: sh.px[0], y: sh.py[0] - 40 }, target: { x: sh.px[0], y: sh.py[0] - 40 },
       down: false, armed: false, scratching: false, started: false, time: 0,
       onLen: 0, offLen: 0, exits: 0, everOn: false, offFlag: false,
-      damage: 0, failAt: null, ver: 0, phase: 'play', result: null, rand: mulberry(seed), lastCrackT: 0, crackPulse: 0
+      damage: 0, failAt: null, ver: 0, battle: false, limit: 0, timeLeft: 0, timeout: false, dmgMul: 1, phase: 'play', result: null, rand: mulberry(seed), lastCrackT: 0, crackPulse: 0
     };
   }
   function mark(g, k) {
@@ -139,7 +148,7 @@
       if (g.seeds.length >= 40) g.seeds.shift();
       g.seeds.push(best);
     } else if (best.e > 6) mult = 1.35;
-    var add = s * f * mult;
+    var add = s * f * mult * (g.dmgMul || 1);
     best.e += add; g.damage += add; g.crackPulse = 1; g.ver++;
     if (g.damage >= C.FAIL) { g.damage = C.FAIL; g.phase = 'lost'; g.failAt = { x: x, y: y }; }
   }
@@ -180,10 +189,12 @@
     var prog = progress(g), tot = g.onLen + g.offLen, acc = tot > 0 ? g.onLen / tot : 0;
     var ref = g.shape.ref, t = g.time, timeF = t <= ref ? 1 : Math.max(0, 1 - (t - ref) / (ref * 1.5));
     var covF = Math.max(0, Math.min(1, (prog - 0.9) / 0.1));
-    var raw = 100 * (0.45 * acc + 0.2 * (1 - g.damage / C.FAIL) + 0.15 * timeF + 0.2 * covF) - Math.min(10, g.exits);
+    var raw = g.battle                                      // 배틀은 남은 시간이 많을수록 점수가 높다
+      ? 100 * (0.35 * acc + 0.2 * (1 - g.damage / C.FAIL) + 0.3 * Math.max(0, g.timeLeft / g.limit) * 1.6 + 0.15 * covF) - Math.min(10, g.exits)
+      : 100 * (0.45 * acc + 0.2 * (1 - g.damage / C.FAIL) + 0.15 * timeF + 0.2 * covF) - Math.min(10, g.exits);
     var score = won ? Math.max(0, Math.min(100, Math.round(raw))) : 0;
     var gr = GRADES[GRADES.length - 1]; for (var i = 0; i < GRADES.length; i++) if (score >= GRADES[i].min) { gr = GRADES[i]; break; }
-    g.result = { won: won, score: score, title: won ? gr.title : '와장창…', sub: won ? gr.sub : '설탕 가루가 됐어요', accuracy: Math.round(acc * 100), damage: Math.round(g.damage), time: Math.round(t), exits: g.exits };
+    g.result = { won: won, score: score, title: won ? gr.title : (g.timeout ? '시간 초과!' : '와장창…'), sub: won ? gr.sub : (g.timeout ? '조금만 더 빨랐다면…' : '설탕 가루가 됐어요'), left: Math.max(0, Math.round(g.timeLeft * 10) / 10), accuracy: Math.round(acc * 100), damage: Math.round(g.damage), time: Math.round(t), exits: g.exits };
   }
 
   // ---------- 그리기 ----------
@@ -389,8 +400,10 @@
 
   // ---------- 화면 흐름 ----------
   var $ = function (id) { return document.getElementById(id); };
-  var app = { char: 'kitty', g: null, screen: 'select', raf: 0, last: 0, isTouch: false, bubbleT: 0, lastLine: '', lastDamageStep: 0 };
+  var app = { mode: 'practice', level: 'normal', count: 0, char: 'kitty', g: null, screen: 'select', raf: 0, last: 0, isTouch: false, bubbleT: 0, lastLine: '', lastDamageStep: 0 };
   try { app.char = localStorage.getItem('sd_char') || 'kitty'; if (!SHAPES[app.char]) app.char = 'kitty'; } catch (e) { /* 무시 */ }
+  try { app.mode = localStorage.getItem('sd_mode') === 'battle' ? 'battle' : 'practice'; var lv = localStorage.getItem('sd_level'); if (LEVELS[lv]) app.level = lv; } catch (e) { /* 무시 */ }
+  function bestKey(id) { return app.mode === 'battle' ? id + '_' + app.level : id; }
   try { app.isTouch = window.matchMedia('(pointer: coarse)').matches; } catch (e) { /* 무시 */ }
 
   function best(id) { try { return +localStorage.getItem('sd_best_' + id) || 0; } catch (e) { return 0; } }
@@ -415,6 +428,12 @@
       b.addEventListener('click', function () { app.char = ch.id; try { localStorage.setItem('sd_char', ch.id); } catch (e) { /* 무시 */ } drawSelect(); });
       grid.appendChild(b);
     });
+    function seg(id, attr, set) {
+      var btns = document.querySelectorAll('#' + id + ' button');
+      for (var i = 0; i < btns.length; i++) btns[i].addEventListener('click', function (e) { set(e.currentTarget.dataset[attr]); drawSelect(); });
+    }
+    seg('mode-seg', 'mode', function (v) { app.mode = v; try { localStorage.setItem('sd_mode', v); } catch (e) { /* 무시 */ } });
+    seg('level-seg', 'level', function (v) { app.level = v; try { localStorage.setItem('sd_level', v); } catch (e) { /* 무시 */ } });
   }
   function drawSelect() {
     if (app.screen !== 'select') return;
@@ -424,7 +443,13 @@
     for (var i = 0; i < cells.length; i++) cells[i].classList.toggle('is-selected', cells[i].dataset.id === app.char);
     $('pick-name').textContent = ch.name;
     $('pick-stars').textContent = '★★★'.slice(0, ch.stars) + '☆☆☆'.slice(0, 3 - ch.stars);
-    var b = best(ch.id); $('pick-best').textContent = b ? '최고 ' + b + '점' : '';
+    var b = best(bestKey(ch.id)); $('pick-best').textContent = b ? '최고 ' + b + '점' : '';
+    var mb = document.querySelectorAll('#mode-seg button'), lb = document.querySelectorAll('#level-seg button'), k;
+    for (k = 0; k < mb.length; k++) mb[k].classList.toggle('on', mb[k].dataset.mode === app.mode);
+    for (k = 0; k < lb.length; k++) lb[k].classList.toggle('on', lb[k].dataset.level === app.level);
+    $('level-seg').classList.toggle('off', app.mode !== 'battle');
+    $('limit-info').innerHTML = app.mode === 'battle' ? '배틀 ' + LEVELS[app.level].name + ' · 제한 시간 <b>' + limitFor(ch.id, app.level) + '초</b> 안에 뽑아요!' : '시간 제한 없이 천천히 연습해요';
+    $('btn-start').textContent = app.mode === 'battle' ? '배틀 시작' : '시작하기';
     $('preview-char').src = imgSrc(ch.id);
     $('how-text').textContent = howText();
     previewDisc($('preview-canvas'), ch.id);
@@ -441,10 +466,14 @@
     var ch = charById(app.char);
     document.documentElement.style.setProperty('--accent', ch.color);
     end = null; ptr.id = null;
-    app.g = create(app.char); app.lastDamageStep = 0; app.lastLine = '';
-    $('buddy').src = imgSrc(ch.id); $('buddy').className = 'buddy';
-    show('play'); setHud(true); audioInit();
-    say(pick(LINES.start), true);
+    app.g = create(app.char); app.lastDamageStep = 0; app.lastLine = ''; app.lastTick = -1; app.hurrySaid = false;
+    var g = app.g;
+    if (app.mode === 'battle') { g.battle = true; g.limit = limitFor(app.char, app.level); g.timeLeft = g.limit; g.dmgMul = LEVELS[app.level].dmg; }
+    $('buddy').src = imgSrc(ch.id); $('buddy').className = 'buddy'; $('buddy-wrap').className = 'buddy-wrap';
+    $('timer').hidden = !g.battle; $('timer').className = 'timer'; shown.tc = ''; shown.bw = 'buddy-wrap';
+    show('play'); setHud(true); setTimer(); audioInit();
+    app.count = g.battle ? 3 : 0; app.countShown = 0; $('count').textContent = ''; $('count').className = 'count';
+    say(g.battle ? '배틀 ' + LEVELS[app.level].name + '! ' + g.limit + '초 안에!' : pick(LINES.start), true);
     cancelAnimationFrame(app.raf); app.last = 0; app.raf = requestAnimationFrame(loop);
   }
   var shown = {};
@@ -458,12 +487,41 @@
       if (rdy) say(pick(LINES.ready), true);
     }
   }
+  function setTimer() {
+    var g = app.g; if (!g.battle) return;
+    var f = Math.max(0, g.timeLeft / g.limit), cls = f <= 0.2 ? 'danger' : (f <= 0.4 ? 'warn' : '');
+    $('timer-num').textContent = Math.max(0, g.timeLeft).toFixed(1);
+    $('timer-fill').style.width = (f * 100) + '%';
+    if (shown.tc !== cls) { shown.tc = cls; $('timer').className = 'timer ' + cls; }
+    var bw = cls === 'danger' ? 'buddy-wrap sweat panic' : (cls === 'warn' ? 'buddy-wrap sweat' : 'buddy-wrap');   // 시간에 쫓기면 땀이 난다
+    if (g.phase === 'play' && shown.bw !== bw) { shown.bw = bw; $('buddy-wrap').className = bw; if (cls && !app.hurrySaid) { app.hurrySaid = true; say(pick(LINES.hurry), true); } }
+  }
+  function tickCountdown(dt) {                              // 배틀 시작 전 3·2·1
+    app.count -= dt;
+    var n = app.count > 0 ? Math.ceil(app.count) : 0, el = $('count');
+    if (n !== app.countShown) {
+      app.countShown = n; el.textContent = n > 0 ? String(n) : '시작!';
+      el.className = 'count'; void el.offsetWidth; el.className = 'count pop';
+      blip(n > 0 ? [520] : [880, 1175], n > 0 ? 0.08 : 0.07);
+    }
+  }
   function doPull() { var g = app.g; if (app.screen === 'play' && g && ready(g) && !end) { g.phase = 'won'; finish(g, true); } }
   function loop(ts) {
     if (app.screen !== 'play') return;
     var dt = app.last ? Math.min(0.033, (ts - app.last) / 1000) : 0.016; app.last = ts;
     var g = app.g, s = setupCanvas($('stage-canvas')), ctx = s.ctx;
-    if (g.phase === 'play') {
+    var counting = g.battle && app.count > 0;
+    if (counting) tickCountdown(dt);
+    if (g.phase === 'play' && !counting) {
+      if (g.battle) {
+        g.timeLeft -= dt;
+        var sec = Math.ceil(g.timeLeft);
+        if (g.timeLeft <= 5 && sec !== app.lastTick && sec > 0) { app.lastTick = sec; blip([sec <= 2 ? 1320 : 990], 0.04, 'square'); }   // 5초부터 똑딱
+        if (g.timeLeft <= 0) { g.timeLeft = 0; g.timeout = true; g.phase = 'lost'; g.failAt = { x: g.tip.x, y: g.tip.y }; }
+        setTimer();
+      }
+    }
+    if (g.phase === 'play' && !counting) {
       var before = g.damage;
       step(g, dt);
       if (progress(g) >= C.AUTO && g.phase === 'play') doPull();
@@ -471,13 +529,14 @@
       var crackingNow = g.damage > before;
       scratchSound(g.scratching && Math.hypot(g.target.x - g.tip.x, g.target.y - g.tip.y) > 0.5 ? (crackingNow ? 0.10 : 0.05) : 0, crackingNow);
       var dstep = Math.floor(g.damage / 20);
-      if (dstep > app.lastDamageStep) { app.lastDamageStep = dstep; say(pick(LINES.crack), true); var bd = $('buddy'); bd.classList.remove('wobble'); void bd.offsetWidth; bd.classList.add('wobble'); blip([180], 0.06, 'square'); if (navigator.vibrate) try { navigator.vibrate(30); } catch (e) { /* 무시 */ } }
+      if (dstep > app.lastDamageStep) { app.lastDamageStep = dstep; say(pick(LINES.crack), true); var bd = $('buddy'); bd.classList.remove('wobble'); void bd.offsetWidth; bd.classList.add('wobble'); blip([180], 0.06, 'square'); }
     }
     if (g.phase !== 'play' && !end) {
-      if (g.phase === 'lost') { finish(g, false); crunch(); say(pick(LINES.lost), true); if (navigator.vibrate) try { navigator.vibrate([60, 40, 120]); } catch (e) { /* 무시 */ } }
+      $('buddy-wrap').className = g.timeout ? 'buddy-wrap sweat' : 'buddy-wrap';
+      if (g.phase === 'lost') { finish(g, false); crunch(); say(pick(g.timeout ? LINES.timeout : LINES.lost), true); }
       else { blip([660, 880, 1175], 0.09); say(pick(LINES.won), true); $('buddy').className = 'buddy cheer'; }
       scratchSound(0); beginEnd(g, s.px); $('btn-pull').disabled = true; $('btn-pull').classList.remove('is-ready');
-      $('hint').textContent = g.phase === 'won' ? '뽑았다!' : '와장창…';
+      $('hint').textContent = g.phase === 'won' ? '뽑았다!' : (g.timeout ? '시간 초과!' : '와장창…');
     }
     ctx.clearRect(0, 0, W, W);
     if (end) {
@@ -491,13 +550,14 @@
 
   function showResult() {
     var g = app.g, r = g.result, ch = charById(g.id);
-    if (r.won) saveBest(g.id, r.score);
+    if (r.won) saveBest(bestKey(g.id), r.score);
     show('result');
     $('result-char').src = imgSrc(ch.id);
     $('result-grade').textContent = r.title;
     $('result-score').innerHTML = r.score + '<small>점</small>';
     $('result-sub').textContent = r.sub;
-    $('result-detail').textContent = r.won ? '정확도 ' + r.accuracy + '% · 균열 ' + r.damage + '% · ' + r.time + '초' : '긁은 정도 ' + Math.floor(progress(g) * 100) + '% · ' + r.time + '초';
+    var tag = g.battle ? '배틀 ' + LEVELS[app.level].name + ' · ' : '';
+    $('result-detail').textContent = tag + (r.won ? (g.battle ? '남은 시간 ' + r.left + '초 · ' : '') + '정확도 ' + r.accuracy + '% · 균열 ' + r.damage + '%' + (g.battle ? '' : ' · ' + r.time + '초') : '긁은 정도 ' + Math.floor(progress(g) * 100) + '%' + (g.battle ? ' · 제한 시간 ' + g.limit + '초' : ' · ' + r.time + '초'));
     requestAnimationFrame(function () {
       var s = setupCanvas($('result-canvas')), ctx = s.ctx; ctx.clearRect(0, 0, W, W);
       if (end) { end.t = C.END_MS; renderEnd(ctx, g, 0, g.phase === 'won'); }
@@ -528,7 +588,7 @@
   function bindInput() {
     var cv = $('stage-canvas');
     cv.addEventListener('pointerdown', function (e) {
-      var g = app.g; if (!g || g.phase !== 'play' || end) return;
+      var g = app.g; if (!g || g.phase !== 'play' || end || app.count > 0) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault(); audioInit();
       if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
