@@ -11,8 +11,8 @@
     EXIT: 13,           // 이 밖으로 나가면 선 이탈 1회
     MARK_R: 10,         // 바늘끝 주변 이 반경의 선 조각이 긁힘 처리
     STEP: 3,            // 경로 점 간격
-    SPEED_FREE: 1400,   // 안 긁을 때 바늘이 포인터를 따라가는 속도(u/s)
-    SPEED_SCRATCH: 160, // 긁는 동안 최고 속도(u/s) — 빨리 움직이면 바늘이 뒤따라온다
+    SPEED_FREE: 6000,   // 안 긁을 때 바늘이 포인터를 따라가는 속도(u/s) — 사실상 바로 따라감
+    SPEED_SCRATCH: 2400, // 긁는 동안 최고 속도(u/s). 지나간 길은 1.5u 간격으로 모두 판정하므로 선을 건너뛸 수는 없다
     CATCH: 6,           // 누른 뒤 바늘이 포인터에 이만큼 가까워져야 긁기 시작
     TOUCH_OFFSET: 64,   // 모바일: 바늘끝을 손가락보다 이만큼(CSS px) 위에 둔다(손가락에 가려지지 않게)
     READY: 0.93,        // 이 진행률이면 [뽑기] 가능
@@ -106,7 +106,7 @@
       tip: { x: sh.px[0], y: sh.py[0] - 40 }, target: { x: sh.px[0], y: sh.py[0] - 40 },
       down: false, armed: false, scratching: false, started: false, time: 0,
       onLen: 0, offLen: 0, exits: 0, everOn: false, offFlag: false,
-      damage: 0, failAt: null, phase: 'play', result: null, rand: mulberry(seed), lastCrackT: 0, crackPulse: 0
+      damage: 0, failAt: null, ver: 0, phase: 'play', result: null, rand: mulberry(seed), lastCrackT: 0, crackPulse: 0
     };
   }
   function mark(g, k) {
@@ -114,7 +114,7 @@
     function hit(idx) {
       var dx = g.px[idx] - g.tip.x, dy = g.py[idx] - g.tip.y;
       if (dx * dx + dy * dy > r2) return false;
-      if (!g.marked[idx]) { g.marked[idx] = 1; g.markedCount++; }
+      if (!g.marked[idx]) { g.marked[idx] = 1; g.markedCount++; g.ver++; }
       return true;
     }
     hit(k);
@@ -140,7 +140,7 @@
       g.seeds.push(best);
     } else if (best.e > 6) mult = 1.35;
     var add = s * f * mult;
-    best.e += add; g.damage += add; g.crackPulse = 1;
+    best.e += add; g.damage += add; g.crackPulse = 1; g.ver++;
     if (g.damage >= C.FAIL) { g.damage = C.FAIL; g.phase = 'lost'; g.failAt = { x: x, y: y }; }
   }
   function scratchAt(g, s, px, py) {
@@ -149,7 +149,10 @@
     else {
       g.offLen += s;
       if (r.d > C.EXIT && !g.offFlag) { if (g.everOn) g.exits++; g.offFlag = true; }
-      if (g.trail.length < 4000) g.trail.push([px, py, g.tip.x, g.tip.y]);
+      var last = g.trail[g.trail.length - 1];              // 이어지는 긁힘은 한 줄로 이어 붙인다(그릴 양을 줄임)
+      if (last && last[last.length - 2] === px && last[last.length - 1] === py) { if (last.length < 4000) last.push(g.tip.x, g.tip.y); }
+      else if (g.trail.length < 300) g.trail.push([px, py, g.tip.x, g.tip.y]);
+      g.ver++;
       addCrack(g, s, dmgRate(r.d, inside(g, g.tip.x, g.tip.y)));
     }
   }
@@ -169,6 +172,7 @@
       g.tip.x = nx; g.tip.y = ny;
       if (g.scratching) scratchAt(g, Math.hypot(nx - ox, ny - oy), ox, oy);
     }
+    if (g.down && g.armed && !g.scratching && Math.hypot(g.target.x - g.tip.x, g.target.y - g.tip.y) <= C.CATCH) { g.scratching = true; g.started = true; }   // 따라잡은 뒤 다음 움직임부터 긁기
   }
   function progress(g) { return g.markedCount / g.n; }
   function ready(g) { return g.phase === 'play' && progress(g) >= C.READY; }
@@ -219,8 +223,8 @@
   }
   function drawTrail(ctx, g) {
     if (!g.trail.length) return;
-    ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
-    for (var i = 0; i < g.trail.length; i++) { var t = g.trail[i]; ctx.moveTo(t[0], t[1]); ctx.lineTo(t[2], t[3]); }
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath();
+    for (var i = 0; i < g.trail.length; i++) { var t = g.trail[i]; ctx.moveTo(t[0], t[1]); for (var j = 2; j < t.length; j += 2) ctx.lineTo(t[j], t[j + 1]); }
     ctx.lineWidth = 3.4; ctx.strokeStyle = 'rgba(110,52,10,.4)'; ctx.stroke();
     ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(255,232,182,.85)'; ctx.stroke();
     ctx.restore();
@@ -262,15 +266,30 @@
     return 'rgb(' + m(r) + ',' + m(g) + ',' + m(b) + ')';
   }
   function setupCanvas(cv) {                                // 캔버스 픽셀 크기를 화면 크기에 맞추고 논리 좌표 배율을 건다
-    var r = cv.getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1), px = Math.max(1, Math.round(r.width * dpr));
+    var r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), px = Math.max(1, Math.round(r.width * dpr));
     if (cv.width !== px || cv.height !== px) { cv.width = px; cv.height = px; }
     var ctx = cv.getContext('2d'); ctx.setTransform(px / W, 0, 0, px / W, 0, 0);
     return { ctx: ctx, px: px };
   }
-  function drawCandy(ctx, px, g, sh) {                      // 원판 + 도안 + (게임 중이면) 긁은 자국·균열
-    ctx.drawImage(candyTexture(px), 0, 0, W, W);
-    drawEngrave(ctx, sh);
-    if (g) { drawTrail(ctx, g); drawScratched(ctx, g); drawCracks(ctx, g); }
+  var baseCache = {}, layer = { cv: null, key: '', g: null, ver: -1 };
+  function baseFor(px, sh) {                                // 원판 + 도안 홈: 크기·모양별로 한 번만 그린다
+    var key = px + '|' + sh.id;
+    if (baseCache[key]) return baseCache[key];
+    var cv = document.createElement('canvas'); cv.width = cv.height = px;
+    var c = cv.getContext('2d'); c.scale(px / W, px / W);
+    c.drawImage(candyTexture(px), 0, 0, W, W); drawEngrave(c, sh);
+    baseCache[key] = cv; return cv;
+  }
+  function drawCandy(ctx, px, g, sh) {                      // 원판 + 도안 + (게임 중이면) 긁은 자국·균열 — 바뀐 게 있을 때만 다시 그린다
+    if (!g) { ctx.drawImage(baseFor(px, sh), 0, 0, W, W); return; }
+    var key = px + '|' + sh.id;
+    if (!layer.cv || layer.key !== key || layer.g !== g || layer.ver !== g.ver) {
+      if (!layer.cv || layer.cv.width !== px) { layer.cv = document.createElement('canvas'); layer.cv.width = layer.cv.height = px; }
+      var c = layer.cv.getContext('2d'); c.setTransform(px / W, 0, 0, px / W, 0, 0); c.clearRect(0, 0, W, W);
+      c.drawImage(baseFor(px, sh), 0, 0, W, W); drawTrail(c, g); drawScratched(c, g); drawCracks(c, g);
+      layer.key = key; layer.g = g; layer.ver = g.ver;
+    }
+    ctx.drawImage(layer.cv, 0, 0, W, W);
   }
   function previewDisc(cv, id) { var s = setupCanvas(cv); s.ctx.clearRect(0, 0, W, W); drawCandy(s.ctx, s.px, null, SHAPES[id]); }
 
@@ -518,7 +537,9 @@
       if (ptr.touch !== app.isTouch) { app.isTouch = ptr.touch; shown.r = null; setHud(false); }
       try { cv.setPointerCapture(e.pointerId); } catch (x) { /* 무시 */ }
       var p = toLogical(e, cv, ptr.touch); g.target.x = p.x; g.target.y = p.y;
-      g.down = true; g.armed = true; g.scratching = false;
+      g.down = true; g.armed = true;
+      g.scratching = Math.hypot(p.x - g.tip.x, p.y - g.tip.y) <= C.CATCH;   // 마우스: 바늘이 이미 커서에 있으면 누르는 즉시 긁기
+      if (g.scratching) g.started = true;
     });
     cv.addEventListener('pointermove', function (e) {
       var g = app.g; if (!g || g.phase !== 'play') return;
@@ -555,7 +576,7 @@
     $('btn-change').addEventListener('click', function () { show('select'); });
     var sb = $('btn-sound'); sb.classList.toggle('off', !audio.on);
     sb.addEventListener('click', function () { audio.on = !audio.on; sb.classList.toggle('off', !audio.on); try { localStorage.setItem('sd_sound', audio.on ? '1' : '0'); } catch (e) { /* 무시 */ } if (audio.on) audioInit(); else scratchSound(0); });
-    window.addEventListener('resize', function () { texCache = {}; drawSelect(); });
+    window.addEventListener('resize', function () { texCache = {}; baseCache = {}; layer.cv = null; drawSelect(); });
     window.SD_APP = app; window.SD_SHAPES = SHAPES;           // 점검용
     show('select');
   }

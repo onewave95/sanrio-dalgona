@@ -1,0 +1,22 @@
+[package]
+name = "sanrio-dalgona"
+version = "1.1.0"
+edition = "2021"
+
+[lib]
+name = "sanrio_dalgona_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+# 앱 크기를 줄이는 빌드 설정
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

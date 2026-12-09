@@ -41,8 +41,7 @@ h1 { margin: 2px 0 0; font-size: clamp(30px, 8vw, 42px); font-weight: 900; lette
 .disc-canvas { display: block; width: 100%; height: 100%; }
 .preview-char {
   position: absolute; right: -10%; bottom: -8%; width: 38%;
-  filter: drop-shadow(0 6px 8px rgba(120,40,60,.18));
-  animation: bob 2.4s ease-in-out infinite;
+  animation: bob 2.4s ease-in-out infinite; will-change: transform;
 }
 @keyframes bob { 50% { transform: translateY(-6px) rotate(-3deg); } }
 .pick-info { margin: 0; font-size: 18px; display: flex; gap: 8px; align-items: baseline; }
@@ -98,7 +97,6 @@ h1 { margin: 2px 0 0; font-size: clamp(30px, 8vw, 42px); font-weight: 900; lette
 .stage canvas { cursor: none; touch-action: none; }
 .buddy {
   position: absolute; right: -2%; bottom: -2%; width: 24%; pointer-events: none;
-  filter: drop-shadow(0 5px 6px rgba(120,40,60,.2));
   transform-origin: 50% 100%;
 }
 .buddy.wobble { animation: wobble .35s ease-in-out; }
